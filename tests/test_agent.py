@@ -198,8 +198,8 @@ def test_chat_stops_after_max_steps():
         }
     )
     agent = ReActAgent(channel=channel, max_steps=1)
-    with pytest.raises(RuntimeError, match="max_steps"):
-        agent.chat("loop", tools=TOOLS)
+    result = agent.chat("loop", tools=TOOLS)
 
-    assert len(agent.channel.calls) == 1
+    assert result["content"] == "Agent reached max_steps before producing a final answer."
     assert len(agent.trace) == 1
+    assert agent.session.messages[-1] == result

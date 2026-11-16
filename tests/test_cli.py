@@ -2,12 +2,13 @@ from unittest.mock import MagicMock, patch
 import typer
 from typer.testing import CliRunner
 from agentl.cli import app
+from agentl.main import AuthenticationError, NetworkError
 
 runner = CliRunner()
 
 def test_chat_single_mode():
 
-    with patch("agentl.cli.ReActAgent") as MockAgent:
+    with patch("agentl.cli.LLMChannel"), patch("agentl.cli.ReActAgent") as MockAgent:
         mock_agent = MagicMock()
         mock_agent.chat.return_value = {"content": "你好", "role": "assistant"}
         mock_agent.trace = []
@@ -18,7 +19,43 @@ def test_chat_single_mode():
         assert result.exit_code == 0
         assert "你好" in result.stdout
         mock_agent.chat.assert_called_once()
+        assert mock_agent.chat.call_args.kwargs["tools"]
 
 
 @app.callback()
 def main(ctx: typer.Context): ...
+
+
+def test_chat_missing_config_exits_cleanly():
+    with patch("agentl.cli.LLMChannel", side_effect=ValueError("API key is required")):
+        result = runner.invoke(app, ["chat", "hi"])
+
+    assert result.exit_code == 1
+    assert "配置错误" in result.output
+    assert "Traceback" not in result.output
+
+
+def test_chat_auth_error_is_reported_without_traceback():
+    with patch("agentl.cli.LLMChannel"), patch("agentl.cli.ReActAgent") as MockAgent:
+        mock_agent = MagicMock()
+        mock_agent.chat.side_effect = AuthenticationError("unauthorized", status_code=401)
+        MockAgent.return_value = mock_agent
+
+        result = runner.invoke(app, ["chat", "hi"])
+
+    assert result.exit_code == 1
+    assert "鉴权失败" in result.output
+    assert "Traceback" not in result.output
+
+
+def test_chat_network_error_is_reported_without_traceback():
+    with patch("agentl.cli.LLMChannel"), patch("agentl.cli.ReActAgent") as MockAgent:
+        mock_agent = MagicMock()
+        mock_agent.chat.side_effect = NetworkError("connection refused")
+        MockAgent.return_value = mock_agent
+
+        result = runner.invoke(app, ["chat", "hi"])
+
+    assert result.exit_code == 1
+    assert "网络错误" in result.output
+    assert "Traceback" not in result.output

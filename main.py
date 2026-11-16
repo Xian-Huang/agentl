@@ -14,6 +14,31 @@ BASE_URL = os.getenv("OPENAI_BASE_URL", "https://api.deepseek.com")
 MODEL = os.getenv("MODEL", "deepseek-chat")
 
 
+class ProviderError(Exception):
+    """Error returned by the model provider."""
+
+    def __init__(self, message: str, *, status_code: int | None = None, retryable: bool = False):
+        super().__init__(message)
+        self.status_code = status_code
+        self.retryable = retryable
+
+
+class AuthenticationError(ProviderError):
+    """The provider rejected the credentials."""
+
+
+class RateLimitError(ProviderError):
+    """The provider asked the client to slow down."""
+
+
+class ProviderTimeoutError(ProviderError):
+    """The model request timed out."""
+
+
+class NetworkError(ProviderError):
+    """The model request failed before receiving a response."""
+
+
 class LLMChannel:
 
     def __init__(
@@ -23,14 +48,14 @@ class LLMChannel:
         model: str = MODEL,
     ):
 
-        if api_key == None:
-            raise ValueError("API key can not be None")
+        if not api_key or not api_key.strip():
+            raise ValueError("API key is required. Set DEEPSEEK_API_KEY or pass api_key explicitly.")
 
-        if base_url == None:
-            raise ValueError("base_url can not be None")
+        if not base_url:
+            raise ValueError("base_url can not be empty")
 
-        if model == None:
-            raise ValueError("model name can not be None")
+        if not model:
+            raise ValueError("model name can not be empty")
 
         self.api_key = api_key
         self.base_url = base_url
@@ -58,16 +83,39 @@ class LLMChannel:
         if tools:
             payload["tools"] = tools
 
-        resp = httpx.post(
-            url=f"{self.base_url}/v1/chat/completions",
-            headers=headers,
-            json=payload,
-            timeout=30,
-        )
-        if resp.status_code != 200:
-            raise Exception(f"Request failed with status code {resp.status_code}: {resp.text}")
+        try:
+            resp = httpx.post(
+                url=f"{self.base_url.rstrip('/')}/v1/chat/completions",
+                headers=headers,
+                json=payload,
+                timeout=30,
+            )
+        except httpx.TimeoutException as exc:
+            raise ProviderTimeoutError(
+                "Model request timed out after 30 seconds",
+                retryable=True,
+            ) from exc
+        except httpx.RequestError as exc:
+            raise NetworkError(
+                f"Could not reach model provider: {exc}",
+                retryable=True,
+            ) from exc
 
-        return resp.json()["choices"][0]["message"]
+        if resp.status_code != 200:
+            body = (resp.text or "")[:500]
+            message = f"Request failed with status code {resp.status_code}: {body}"
+            if resp.status_code in (401, 403):
+                raise AuthenticationError(message, status_code=resp.status_code, retryable=False)
+            if resp.status_code == 429:
+                raise RateLimitError(message, status_code=resp.status_code, retryable=True)
+            if resp.status_code >= 500:
+                raise ProviderError(message, status_code=resp.status_code, retryable=True)
+            raise ProviderError(message, status_code=resp.status_code, retryable=False)
+
+        try:
+            return resp.json()["choices"][0]["message"]
+        except (KeyError, IndexError, TypeError, ValueError) as exc:
+            raise ProviderError("Provider returned an invalid response payload", retryable=False) from exc
 
 
 class ReActAgent:
@@ -113,13 +161,12 @@ class ReActAgent:
                     max_tokens=max_tokens,
                 )
                 if response is None:
-                    raise ValueError("Provider returned an empty response")
+                    raise ProviderError("Provider returned an empty response", retryable=True)
                 return response
-            except Exception as e:
-                print(f"Attempt {attempt + 1} failed: {e}")
-                if attempt == self._max_retry - 1:
-                    raise Exception("Attach Max retry!")
-                continue
+            except Exception as exc:
+                retryable = getattr(exc, "retryable", True)
+                if not retryable or attempt == self._max_retry - 1:
+                    raise
 
         raise AssertionError("unreachable")
 
@@ -177,7 +224,7 @@ class ReActAgent:
         self.trace = []
 
         self.session.messages.append({"role": "user", "content": input})
-        for step in range(self._max_steps):
+        for _ in range(self._max_steps):
             response = self.send_messages(
                 messages=self.session.messages,
                 tools=tools,
@@ -188,6 +235,7 @@ class ReActAgent:
 
             tool_calls = response.get("tool_calls")
             if not tool_calls:
+                self.store.save(self.session)
                 return response
 
             for tool_call in tool_calls:
@@ -199,5 +247,10 @@ class ReActAgent:
                         "content": tool_result,
                     }
                 )
-
-        raise RuntimeError(f"Agent reached max_steps={self._max_steps} before producing a final answer")
+        max_steps_reached_message = {
+            "role": "assistant",
+            "content": "Agent reached max_steps before producing a final answer.",
+        }
+        self.session.messages.append(max_steps_reached_message)
+        self.store.save(self.session)
+        return max_steps_reached_message

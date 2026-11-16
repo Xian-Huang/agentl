@@ -25,6 +25,12 @@ class ToolFunction:
             raise ToolFnModelError()
         self.fn = fn
         self.model = model
+    
+    def get_description(self):
+        return self.fn.__doc__
+    
+    def get_parameters(self):
+        return self.model.model_json_schema()
 
     def excute(self, **params):
         try:
@@ -37,8 +43,8 @@ class ToolFunction:
             "type": "function",
             "function": {
                 "name": self.fn.__name__,
-                "description": self.fn.__doc__,
-                "parameters": self.model.model_json_schema(),
+                "description": self.get_description(),
+                "parameters": self.get_parameters(),
             },
         }
 
