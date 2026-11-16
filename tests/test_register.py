@@ -31,7 +31,7 @@ def test_decorator_builds_schema_from_signature():
         return left + right
 
     registered = get_tool("add_numbers")
-    parameters = registered.get_sechema()["function"]["parameters"]
+    parameters = registered.get_schema()["function"]["parameters"]
 
     assert registered.excute(left=2, right=3) == 5
     assert parameters["properties"]["left"]["type"] == "integer"

@@ -203,7 +203,7 @@ class ReActAgent:
 
         try:
             function = get_tool(fnname=function_name)
-            tool_result = function.excute(**function_args)
+            tool_result = function.execute(**function_args)
             trace["tool_result"] = str(tool_result)
         except KeyError as e:
             trace["tool_result"] = f"Not Found the tool:{function_name}"

@@ -32,13 +32,14 @@ class ToolFunction:
     def get_parameters(self):
         return self.model.model_json_schema()
 
-    def excute(self, **params):
+    def execute(self, **params):
         try:
+            self.model.model_validate(params)
             return self.fn(**params)
         except Exception as e:
             raise ToolExcuteError(e)
 
-    def get_sechema(self):
+    def get_schema(self):
         return {
             "type": "function",
             "function": {
@@ -81,7 +82,7 @@ def _build_params_model(fn: Callable[..., Any]) -> type[BaseModel]:
 
 
 def get_tools_schema():
-    return [fn.get_sechema() for fn in _TOOLS.values()]
+    return [fn.get_schema() for fn in _TOOLS.values()]
 
 
 def get_tool(fnname) -> ToolFunction:
