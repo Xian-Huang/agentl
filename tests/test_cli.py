@@ -2,7 +2,7 @@ from unittest.mock import MagicMock, patch
 import typer
 from typer.testing import CliRunner
 from agentl.cli import app
-from agentl.main import AuthenticationError, NetworkError
+from agentl.main import AuthenticationError, MaxStepsError, NetworkError
 
 runner = CliRunner()
 
@@ -58,4 +58,17 @@ def test_chat_network_error_is_reported_without_traceback():
 
     assert result.exit_code == 1
     assert "网络错误" in result.output
+    assert "Traceback" not in result.output
+
+
+def test_chat_max_steps_error_is_reported_without_traceback():
+    with patch("agentl.cli.LLMChannel"), patch("agentl.cli.ReActAgent") as MockAgent:
+        mock_agent = MagicMock()
+        mock_agent.chat.side_effect = MaxStepsError(2)
+        MockAgent.return_value = mock_agent
+
+        result = runner.invoke(app, ["chat", "hi"])
+
+    assert result.exit_code == 1
+    assert "最大步数" in result.output
     assert "Traceback" not in result.output

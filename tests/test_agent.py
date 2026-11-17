@@ -5,7 +5,7 @@ from agentl.provider import ChatChannel
 import pytest
 
 from agentl import tools as _tools  # noqa: F401 - importing registers built-in tools
-from agentl.main import ReActAgent
+from agentl.main import MaxStepsError, ReActAgent
 from agentl.register import get_tools_schema
 
 TOOLS = get_tools_schema()
@@ -198,8 +198,8 @@ def test_chat_stops_after_max_steps():
         }
     )
     agent = ReActAgent(channel=channel, max_steps=1)
-    result = agent.chat("loop", tools=TOOLS)
+    with pytest.raises(MaxStepsError, match="max_steps") as exc_info:
+        agent.chat("loop", tools=TOOLS)
 
-    assert result["content"] == "Agent reached max_steps before producing a final answer."
+    assert exc_info.value.max_steps == 1
     assert len(agent.trace) == 1
-    assert agent.session.messages[-1] == result

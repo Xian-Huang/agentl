@@ -9,7 +9,7 @@ def test_builtin_tools_are_registered():
 
 
 def test_registered_tool_executes_function():
-    assert get_tool("query_order").excute(order_id="A123") == "Shipped"
+    assert get_tool("query_order").execute(order_id="A123") == "Shipped"
 
 
 def test_schema_required_fields_follow_function_signature():
@@ -33,7 +33,7 @@ def test_decorator_builds_schema_from_signature():
     registered = get_tool("add_numbers")
     parameters = registered.get_schema()["function"]["parameters"]
 
-    assert registered.excute(left=2, right=3) == 5
+    assert registered.execute(left=2, right=3) == 5
     assert parameters["properties"]["left"]["type"] == "integer"
     assert parameters["properties"]["right"]["default"] == 1
     assert parameters["required"] == ["left"]

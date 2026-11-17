@@ -12,7 +12,7 @@ class ToolFnModelError(Exception):
     """Fcuntion model not valid"""
 
 
-class ToolExcuteError(Exception):
+class ToolExecuteError(Exception):
     """Tool excute errir"""
 
 
@@ -34,10 +34,10 @@ class ToolFunction:
 
     def execute(self, **params):
         try:
-            self.model.model_validate(params)
-            return self.fn(**params)
+            validated = self.model.model_validate(params)
+            return self.fn(**validated.model_dump())
         except Exception as e:
-            raise ToolExcuteError(e)
+            raise ToolExecuteError(e)
 
     def get_schema(self):
         return {

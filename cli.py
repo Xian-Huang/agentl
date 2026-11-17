@@ -7,6 +7,7 @@ from rich.prompt import Prompt
 from .main import (
     AuthenticationError,
     LLMChannel,
+    MaxStepsError,
     NetworkError,
     ProviderError,
     ProviderTimeoutError,
@@ -52,8 +53,14 @@ def _chat_once(agent: ReActAgent, user_input: str, tools: list[dict], verbose: b
     except NetworkError as exc:
         _show_error("网络错误：无法连接到模型服务。", exc, verbose)
         return False
+    except MaxStepsError as exc:
+        _show_error(f"达到最大步数（{exc.max_steps}）仍未得到最终回答，已停止本次运行。", exc, verbose)
+        return False
     except ProviderError as exc:
         _show_error(f"模型服务错误：{exc}", exc, verbose)
+        return False
+    except RuntimeError as exc:
+        _show_error(f"运行错误：{exc}", exc, verbose)
         return False
     except Exception as exc:
         _show_error(f"运行失败：{exc}", exc, verbose)

@@ -6,7 +6,7 @@ import httpx
 
 from .session.SessionStore import Session, SessionStore
 from .provider import ChatChannel
-from .register import get_tool, ToolExcuteError
+from .register import get_tool,ToolExecuteError
 from . import tools
 
 deepseek_api_key = os.getenv("DEEPSEEK_API_KEY")
@@ -37,6 +37,14 @@ class ProviderTimeoutError(ProviderError):
 
 class NetworkError(ProviderError):
     """The model request failed before receiving a response."""
+
+
+class MaxStepsError(RuntimeError):
+    """The agent reached its step limit before producing a final answer."""
+
+    def __init__(self, max_steps: int):
+        super().__init__(f"Agent reached max_steps={max_steps} before producing a final answer")
+        self.max_steps = max_steps
 
 
 class LLMChannel:
@@ -167,6 +175,8 @@ class ReActAgent:
                 retryable = getattr(exc, "retryable", True)
                 if not retryable or attempt == self._max_retry - 1:
                     raise
+            finally:
+                self.store.save(self.session)
 
         raise AssertionError("unreachable")
 
@@ -207,8 +217,8 @@ class ReActAgent:
             trace["tool_result"] = str(tool_result)
         except KeyError as e:
             trace["tool_result"] = f"Not Found the tool:{function_name}"
-        except ToolExcuteError as e:
-            trace["tool_result"] = f"Tool Excute Error:{e}"
+        except ToolExecuteError as e:
+            trace["tool_result"] = f"Tool Execute Error:{e}"
         except Exception as e:
             trace["tool_result"] = f"Error:{e}"
 
@@ -247,10 +257,5 @@ class ReActAgent:
                         "content": tool_result,
                     }
                 )
-        max_steps_reached_message = {
-            "role": "assistant",
-            "content": "Agent reached max_steps before producing a final answer.",
-        }
-        self.session.messages.append(max_steps_reached_message)
         self.store.save(self.session)
-        return max_steps_reached_message
+        raise MaxStepsError(self._max_steps)
