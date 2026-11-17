@@ -32,7 +32,9 @@ def test_chat_returns_final_message_without_tool_calls():
     result = agent.chat("Hi", tools=None)
 
     assert result.content == final_message["content"]
+    assert result.step == 0
     assert result.stop_reason is StopReason.FINAL_ANSWER
+    assert agent.trace == [{"step": 0, "model": final_message, "tools": []}]
     assert len(channel.calls) == 1
     assert channel.calls[0]["tools"] is None
     assert channel.calls[0]["messages"][-1] == {"role": "user", "content": "Hi"}
@@ -59,10 +61,13 @@ def test_chat_executes_tool_and_continues_until_final_answer():
     result = agent.chat("天津今天天气怎么样？", tools=TOOLS)
 
     assert result.content == final_message["content"]
+    assert result.step == 1
     assert result.stop_reason is StopReason.FINAL_ANSWER
     assert len(channel.calls) == 2
-    print(agent.trace)
-    assert agent.trace == [
+    assert len(agent.trace) == 2
+    assert agent.trace[0]["step"] == 0
+    assert agent.trace[0]["model"] == tool_response
+    assert agent.trace[0]["tools"] == [
         {
             "tool_call": tool_call,
             "function_name": "get_weather",
@@ -70,6 +75,7 @@ def test_chat_executes_tool_and_continues_until_final_answer():
             "tool_result": "Today is sunny with a high of 75°F and a low of 55°F.",
         }
     ]
+    assert agent.trace[1] == {"step": 1, "model": final_message, "tools": []}
 
     tool_message = channel.calls[1]["messages"][-1]
     assert tool_message == {
@@ -144,10 +150,13 @@ def test_trace_is_reset_for_each_chat():
     )
     agent = ReActAgent(channel=channel)
     agent.chat("first", tools=TOOLS)
-    assert len(agent.trace) == 1
+    assert len(agent.trace) == 2
+    assert agent.trace[0]["step"] == 0
+    assert agent.trace[1]["step"] == 1
 
     agent.chat("second", tools=TOOLS)
-    assert agent.trace == []
+    assert len(agent.trace) == 1
+    assert agent.trace[0]["model"]["content"] == "second"
 
 
 def test_chat_invalid_tool_arguments_returns_error_to_model():
@@ -171,11 +180,18 @@ def test_chat_invalid_tool_arguments_returns_error_to_model():
     result = agent.chat("invalid", tools=TOOLS)
 
     assert result.content == "抱歉，参数格式有误。"
+    assert result.step == 1
     assert result.stop_reason is StopReason.FINAL_ANSWER
-    assert len(agent.trace) == 1
-    assert agent.trace[0]["function_name"] == "query_order"
-    assert "error" in agent.trace[0]["tool_result"]
-    assert "invalid_tool_arguments" in agent.trace[0]["tool_result"]
+    assert len(agent.trace) == 2
+    tool_trace = agent.trace[0]["tools"][0]
+    assert tool_trace["function_name"] == "query_order"
+    assert "error" in tool_trace["tool_result"]
+    assert "invalid_tool_arguments" in tool_trace["tool_result"]
+    assert agent.trace[1] == {
+        "step": 1,
+        "model": {"role": "assistant", "content": "抱歉，参数格式有误。"},
+        "tools": [],
+    }
 
     tool_message = channel.calls[1]["messages"][-1]
     assert tool_message["role"] == "tool"
@@ -206,3 +222,4 @@ def test_chat_stops_after_max_steps():
 
     assert exc_info.value.max_steps == 1
     assert len(agent.trace) == 1
+    assert agent.trace[0]["step"] == 0

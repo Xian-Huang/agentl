@@ -9,6 +9,7 @@ from .session.SessionStore import Session, SessionStore
 from .provider import ChatChannel
 from .register import get_tool, ToolExecuteError
 from . import tools
+import uuid
 
 deepseek_api_key = os.getenv("DEEPSEEK_API_KEY")
 BASE_URL = os.getenv("OPENAI_BASE_URL", "https://api.deepseek.com")
@@ -58,10 +59,22 @@ class StopReason(str, Enum):
 
 @dataclass
 class RunResult:
+    session_id: str
+    run_id: str
     content: str | None
-    steps: int
+    step: int
     trace: list[dict]
     stop_reason: StopReason
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "session_id": self.session_id,
+            "run_id": self.run_id,
+            "content": self.content,
+            "step": self.step,
+            "trace": self.trace,
+            "stop_reason": self.stop_reason.value,
+        }
 
 
 class LLMChannel:
@@ -223,8 +236,7 @@ class ReActAgent:
                 },
                 ensure_ascii=False,
             )
-            self.trace.append(trace)
-            return trace["tool_result"]
+            return trace
 
         try:
             function = get_tool(fnname=function_name)
@@ -237,9 +249,7 @@ class ReActAgent:
         except Exception as e:
             trace["tool_result"] = f"Error:{e}"
 
-        self.trace.append(trace)
-
-        return trace["tool_result"]
+        return trace
 
     def chat(self, input, tools: list | None = None, temperature: float = 0.7, max_tokens: int = 150) -> RunResult:
         """
@@ -247,35 +257,46 @@ class ReActAgent:
         """
 
         self.trace = []
+        self.run_id = uuid.uuid4().hex
 
         self.session.messages.append({"role": "user", "content": input})
         try:
             for step in range(self._max_steps):
+
                 response = self.send_messages(
                     messages=self.session.messages,
                     tools=tools,
                     temperature=temperature,
                     max_tokens=max_tokens,
                 )
+                step_trace = {
+                    "step": step,
+                    "model": response,
+                    "tools": [],
+                }
+                self.trace.append(step_trace)
+                
                 self.session.messages.append(response)
-
                 tool_calls = response.get("tool_calls")
+                
                 if not tool_calls:
-                    self.store.save(self.session)
                     return RunResult(
                         content=response.get("content"),
-                        steps=step + 1,
+                        step=step,
                         trace=list(self.trace),
                         stop_reason=StopReason.FINAL_ANSWER,
+                        session_id=self.session.id,
+                        run_id=self.run_id,
                     )
 
                 for tool_call in tool_calls:
-                    tool_result = self._execute_tool(tool_call)
+                    tool_trace = self._execute_tool(tool_call)
+                    step_trace["tools"].append(tool_trace)
                     self.session.messages.append(
                         {
                             "role": "tool",
                             "tool_call_id": tool_call["id"],
-                            "content": tool_result,
+                            "content": tool_trace['tool_result'],
                         }
                     )
             raise MaxStepsError(self._max_steps)
