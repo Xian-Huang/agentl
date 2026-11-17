@@ -1,12 +1,13 @@
+from dataclasses import dataclass
+from enum import Enum
 import json
 import os
-import re
 from typing import Any
 import httpx
 
 from .session.SessionStore import Session, SessionStore
 from .provider import ChatChannel
-from .register import get_tool,ToolExecuteError
+from .register import get_tool, ToolExecuteError
 from . import tools
 
 deepseek_api_key = os.getenv("DEEPSEEK_API_KEY")
@@ -45,6 +46,22 @@ class MaxStepsError(RuntimeError):
     def __init__(self, max_steps: int):
         super().__init__(f"Agent reached max_steps={max_steps} before producing a final answer")
         self.max_steps = max_steps
+
+
+class StopReason(str, Enum):
+    """Why an agent run stopped."""
+
+    FINAL_ANSWER = "final_answer"
+    MAX_STEPS_REACHED = "max_steps_reached"
+    ERROR = "error"
+
+
+@dataclass
+class RunResult:
+    content: str | None
+    steps: int
+    trace: list[dict]
+    stop_reason: StopReason
 
 
 class LLMChannel:
@@ -174,9 +191,7 @@ class ReActAgent:
             except Exception as exc:
                 retryable = getattr(exc, "retryable", True)
                 if not retryable or attempt == self._max_retry - 1:
-                    raise
-            finally:
-                self.store.save(self.session)
+                    raise exc
 
         raise AssertionError("unreachable")
 
@@ -226,7 +241,7 @@ class ReActAgent:
 
         return trace["tool_result"]
 
-    def chat(self, input, tools: list | None = None, temperature: float = 0.7, max_tokens: int = 150):
+    def chat(self, input, tools: list | None = None, temperature: float = 0.7, max_tokens: int = 150) -> RunResult:
         """
         Chat with the ReAct agent using the provided messages and tools.
         """
@@ -234,28 +249,35 @@ class ReActAgent:
         self.trace = []
 
         self.session.messages.append({"role": "user", "content": input})
-        for _ in range(self._max_steps):
-            response = self.send_messages(
-                messages=self.session.messages,
-                tools=tools,
-                temperature=temperature,
-                max_tokens=max_tokens,
-            )
-            self.session.messages.append(response)
-
-            tool_calls = response.get("tool_calls")
-            if not tool_calls:
-                self.store.save(self.session)
-                return response
-
-            for tool_call in tool_calls:
-                tool_result = self._execute_tool(tool_call)
-                self.session.messages.append(
-                    {
-                        "role": "tool",
-                        "tool_call_id": tool_call["id"],
-                        "content": tool_result,
-                    }
+        try:
+            for step in range(self._max_steps):
+                response = self.send_messages(
+                    messages=self.session.messages,
+                    tools=tools,
+                    temperature=temperature,
+                    max_tokens=max_tokens,
                 )
-        self.store.save(self.session)
-        raise MaxStepsError(self._max_steps)
+                self.session.messages.append(response)
+
+                tool_calls = response.get("tool_calls")
+                if not tool_calls:
+                    self.store.save(self.session)
+                    return RunResult(
+                        content=response.get("content"),
+                        steps=step + 1,
+                        trace=list(self.trace),
+                        stop_reason=StopReason.FINAL_ANSWER,
+                    )
+
+                for tool_call in tool_calls:
+                    tool_result = self._execute_tool(tool_call)
+                    self.session.messages.append(
+                        {
+                            "role": "tool",
+                            "tool_call_id": tool_call["id"],
+                            "content": tool_result,
+                        }
+                    )
+            raise MaxStepsError(self._max_steps)
+        finally:
+            self.store.save(self.session)

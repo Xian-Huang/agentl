@@ -10,7 +10,7 @@ def test_chat_single_mode():
 
     with patch("agentl.cli.LLMChannel"), patch("agentl.cli.ReActAgent") as MockAgent:
         mock_agent = MagicMock()
-        mock_agent.chat.return_value = {"content": "你好", "role": "assistant"}
+        mock_agent.chat.return_value = MagicMock(content="你好")
         mock_agent.trace = []
         MockAgent.return_value = mock_agent
 

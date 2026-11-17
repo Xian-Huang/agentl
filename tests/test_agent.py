@@ -5,7 +5,7 @@ from agentl.provider import ChatChannel
 import pytest
 
 from agentl import tools as _tools  # noqa: F401 - importing registers built-in tools
-from agentl.main import MaxStepsError, ReActAgent
+from agentl.main import MaxStepsError, ReActAgent, StopReason
 from agentl.register import get_tools_schema
 
 TOOLS = get_tools_schema()
@@ -31,7 +31,8 @@ def test_chat_returns_final_message_without_tool_calls():
 
     result = agent.chat("Hi", tools=None)
 
-    assert result == final_message
+    assert result.content == final_message["content"]
+    assert result.stop_reason is StopReason.FINAL_ANSWER
     assert len(channel.calls) == 1
     assert channel.calls[0]["tools"] is None
     assert channel.calls[0]["messages"][-1] == {"role": "user", "content": "Hi"}
@@ -57,7 +58,8 @@ def test_chat_executes_tool_and_continues_until_final_answer():
 
     result = agent.chat("天津今天天气怎么样？", tools=TOOLS)
 
-    assert result == final_message
+    assert result.content == final_message["content"]
+    assert result.stop_reason is StopReason.FINAL_ANSWER
     assert len(channel.calls) == 2
     print(agent.trace)
     assert agent.trace == [
@@ -168,7 +170,8 @@ def test_chat_invalid_tool_arguments_returns_error_to_model():
 
     result = agent.chat("invalid", tools=TOOLS)
 
-    assert result == {"role": "assistant", "content": "抱歉，参数格式有误。"}
+    assert result.content == "抱歉，参数格式有误。"
+    assert result.stop_reason is StopReason.FINAL_ANSWER
     assert len(agent.trace) == 1
     assert agent.trace[0]["function_name"] == "query_order"
     assert "error" in agent.trace[0]["tool_result"]

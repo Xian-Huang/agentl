@@ -1,4 +1,8 @@
 from typing import Any, Protocol
+from dataclasses import dataclass
+
+
+
 
 
 class ChatChannel(Protocol):

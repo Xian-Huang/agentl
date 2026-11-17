@@ -66,7 +66,7 @@ def _chat_once(agent: ReActAgent, user_input: str, tools: list[dict], verbose: b
         _show_error(f"运行失败：{exc}", exc, verbose)
         return False
 
-    print(response.get("content") or "[模型未返回文本内容]")
+    print(response.content or "[模型未返回文本内容]")
     return True
 
 
