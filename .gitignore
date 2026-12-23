@@ -25,4 +25,7 @@ env/
 .vscode/
 .DS_Store
 Thumbs.db
-tests/.agentl
+
+# Agent 运行时状态（会话、产物）
+.agentl/
+tests/.agentl/
