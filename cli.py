@@ -15,6 +15,7 @@ from .main import (
     ReActAgent,
 )
 from .register import get_tools_schema, _TOOLS
+from .session.SessionStore import SessionError
 
 app = typer.Typer(no_args_is_help=True)
 
@@ -30,11 +31,17 @@ def _show_error(message: str, error: Exception | None = None, verbose: bool = Fa
         typer.secho(f"{type(error).__name__}: {error}", fg=typer.colors.YELLOW, err=True)
 
 
-def _create_agent() -> ReActAgent:
+def _create_agent(session_id: Optional[str] = None, verbose: bool = False) -> ReActAgent:
     try:
-        return ReActAgent(channel=LLMChannel())
+        channel = LLMChannel()
     except ValueError as exc:
         _show_error(f"配置错误：{exc}", exc)
+        raise typer.Exit(1) from exc
+
+    try:
+        return ReActAgent(channel=channel, session=session_id)
+    except SessionError as exc:
+        _show_error(f"会话错误：{exc}", exc, verbose)
         raise typer.Exit(1) from exc
 
 
@@ -71,11 +78,20 @@ def _chat_once(agent: ReActAgent, user_input: str, tools: list[dict], verbose: b
 
 
 @app.command()
-def chat(input_value: Optional[str] = typer.Argument(None), verbose: bool = typer.Option(False, "-v")):
+def chat(
+    input_value: Optional[str] = typer.Argument(None),
+    session: Optional[str] = typer.Option(None, "--session", "-s", help="恢复已存在的会话 ID，继续多轮对话。"),
+    verbose: bool = typer.Option(False, "-v"),
+):
     """Chat to agent"""
 
-    agent = _create_agent()
+    agent = _create_agent(session, verbose)
     tools = get_tools_schema()
+
+    if session:
+        typer.secho(f"已恢复会话 {session}", fg=typer.colors.GREEN, err=True)
+    else:
+        typer.secho(f"新会话 {agent.session.id}", fg=typer.colors.GREEN, err=True)
 
     if input_value:
         if not _chat_once(agent, input_value, tools, verbose):
