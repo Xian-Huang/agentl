@@ -18,25 +18,31 @@ Agentl的目标是成为一个**可运行、可测试、可扩展、可二次开
 
 ## 2. 当前状态
 
-项目目前是一个可离线测试的 ReAct Agent 原型，工具注册和执行链路已经接通，正在向可安装、可扩展的运行时演进。
+项目目前是一个可离线测试的 ReAct Agent，工具注册、CLI、会话持久化和错误分类已经接通，正在向可安装、可扩展的运行时演进。
 
 已具备：
 
 - `LLMChannel`：通过 HTTPX 调用 OpenAI Chat Completions 兼容接口，并在缺少 Key 时给出明确错误。
-- `ReActAgent`：支持可注入模型/工具依赖的多步骤循环、最大步骤和停止原因。
-- `ToolRegistry`：分离工具声明与执行，支持参数校验、未知工具错误和独立注册空间。
-- `@tool`：基于 Pydantic 从函数签名生成参数 Schema，支持默认注册表和独立注册表。
+- 错误分类：`AuthenticationError`、`RateLimitError`、`ProviderTimeoutError`、`NetworkError`、`ProviderError` 均带 `retryable` 标记，只重试可恢复错误。
+- `ReActAgent`：支持可注入模型/工具依赖的多步骤循环、最大步骤上限和 `MaxStepsError` 停止原因。
+- 结构化运行结果：`RunResult` 包含 `session_id`、`run_id`、`content`、`step`、`trace` 和 `StopReason`，可 `to_dict()` 序列化。
+- 分层 Trace：按 `step` 记录模型响应和每个工具调用的名称、参数与结果。
+- 工具错误隔离：参数非法 JSON、未知工具、参数校验失败和工具内部异常都会转成模型可读的结果，不会中断整个运行。
+- `@tool`：基于 Pydantic 从函数签名生成参数 Schema 并通过 `ToolFunction.execute()` 校验参数。
 - 示例工具：天气、当前时间、订单查询。
-- 离线测试：注册、Schema、执行、工具错误、循环上限和缺少 API Key。
-- 最小开发环境：`requirements.txt`、`requirements-dev.txt` 和 `.env.example`。
+- CLI：`agentl chat [输入]` 支持单次问答和交互式多轮，`--session/-s` 恢复历史会话，`-v` 显示异常详情；`agentl tools list` 列出已注册工具及参数。
+- Session：`SessionStore` 将会话以 JSON 持久化，支持 `load` / `save` / `list` / `delete`。
+- 离线测试：注册、Schema、执行、工具错误、循环上限、缺失 API Key、CLI 错误路径和会话持久化，共 27 项。
+- 开发环境：`pyproject.toml`（含 `agentl` 命令入口）、`requirements.txt` 和 `.env.example`。
 
 尚未完成：
 
-- 当前目录本身是 Python 包，尚未迁移到标准 `src/aegntl` 布局，因此还没有可安装的 `pyproject.toml` 发布配置。
-- 尚未实现 CLI、结构化运行结果、持久化 Trace、错误分类和 Provider 抽象。
-- 模型请求仍使用通用重试，尚未区分可恢复与不可恢复错误。
-- 当前测试集中在一个文件中，尚未拆分单元、契约和真实 API 集成测试。
-- 尚无 Session、Memory、RAG、审批、沙箱和多 Agent 等后续能力。
+- 当前目录本身是 Python 包，尚未迁移到标准 `src/agentl` 布局，`packages` 仅显式包含 `agentl`，`core` 和 `session` 子包不会被一起打包。
+- `ToolRegistry` 尚未抽离：工具仍保存在模块级 `_TOOLS` 全局注册表中，无法注入独立注册空间。
+- 尚无插件机制、重试退避策略、Token/费用预算和 MCP 等外部工具协议。
+- 生产环境缺少会话过期、并发写入保护和存放位置配置。
+- 尚无 Memory、RAG、审批、沙箱和多 Agent 等后续能力。
+- 还没有 CI，测试依赖手动执行。
 
 ## 3. 完整架构总览
 
